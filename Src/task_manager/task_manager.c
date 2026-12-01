@@ -1,100 +1,114 @@
 #include "task_manager.h"
-#include "FreeRTOS.h"
-#include "task.h"
 #include <stdio.h>
+#include <string.h>
 
-static const char* state_to_string(TaskManagerState state) {
-    switch (state) {
-        case TASK_MGR_STATE_INIT:
-            return "INIT";
-        case TASK_MGR_STATE_DEINIT:
-            return "DEINIT";
-        case TASK_MGR_STATE_IDLE:
-            return "IDLE";
-        case TASK_MGR_STATE_MODE1:
-            return "MODE1";
-        case TASK_MGR_STATE_MODE2:
-            return "MODE2";
-        case TASK_MGR_STATE_MODE3:
-            return "MODE3";
-        default:
-            return "UNKNOWN";
+/* Очікує події кнопок і перемикає підтверджений режим. */
+static void task_manager_run(void* parameter) {
+    TaskManagerData* data = parameter;
+    uint8_t selected = 0;
+    uint8_t active = 0;
+
+    data->mode_states[active] = TASK_MGR_MODE_ACTIVE;
+    vTaskResume(data->tasks[active]);
+    printf("[TASK_MGR] Active mode: %u\r\n", (unsigned int)(active + 1U));
+
+    while (1) {
+        uint32_t events = 0;
+        if (xTaskNotifyWait(0, UINT32_MAX, &events, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+
+        if ((events & TASK_MGR_EVENT_NEXT) != 0U) {
+            selected = (selected + 1U) % TASK_MGR_MODE_COUNT;
+            printf("[TASK_MGR] Selected mode: %u\r\n", (unsigned int)(selected + 1U));
+        }
+        if ((events & TASK_MGR_EVENT_CONFIRM) != 0U) {
+            if (selected != active) {
+                vTaskSuspend(data->tasks[active]);
+                data->mode_states[active] = TASK_MGR_MODE_SUSPENDED;
+                active = selected;
+                data->mode_states[active] = TASK_MGR_MODE_ACTIVE;
+                vTaskResume(data->tasks[active]);
+            }
+            printf("[TASK_MGR] Active mode: %u\r\n", (unsigned int)(active + 1U));
+        }
     }
 }
 
-HAL_StatusTypeDef task_manager_init(TaskManagerData* data) {
-    if (data == NULL) {
+/* Створює менеджер, задачі режимів і службові задачі. */
+HAL_StatusTypeDef task_manager_start(TaskManagerData* data,
+                                     const TaskManagerConfig* config) {
+    if (data == NULL || config == NULL || data->handle != NULL) {
         return HAL_ERROR;
     }
-
-    data->current_state = TASK_MGR_STATE_INIT;
-    data->next_state = TASK_MGR_STATE_INIT;
-    data->mode = 0;
-    data->state_enter_ticks = xTaskGetTickCount();
-
-    printf("[TASK_MGR] Initialized, entering %s state\r\n", state_to_string(data->current_state));
-    return HAL_OK;
-}
-
-HAL_StatusTypeDef task_manager_set_next_mode(TaskManagerData* data) {
-    if (data == NULL) {
-        return HAL_ERROR;
-    }
-
-    data->mode = (data->mode % TASK_MGR_MODE_MAX) + TASK_MGR_MODE_MIN;
-    printf("[TASK_MGR] Mode cycled to: %lu\r\n", (unsigned long)data->mode);
-    return HAL_OK;
-}
-
-HAL_StatusTypeDef task_manager_confirm_mode(TaskManagerData* data) {
-    if (data == NULL) {
-        return HAL_ERROR;
-    }
-
-    TaskManagerState next_state;
-    switch (data->mode) {
-        case TASK_MGR_MODE_MIN:
-            next_state = TASK_MGR_STATE_MODE1;
-            break;
-        case TASK_MGR_MODE_MIN + 1:
-            next_state = TASK_MGR_STATE_MODE2;
-            break;
-        case TASK_MGR_MODE_MAX:
-            next_state = TASK_MGR_STATE_MODE3;
-            break;
-        default:
-            next_state = TASK_MGR_STATE_IDLE;
-    }
-
-    /* Підтвердження задає перехід, який виконується під час наступної обробки. */
-    data->next_state = next_state;
-    printf("[TASK_MGR] Mode confirmed: %lu -> Transitioning to %s\r\n",
-           (unsigned long)data->mode, state_to_string(next_state));
-    return HAL_OK;
-}
-
-HAL_StatusTypeDef task_manager_process(TaskManagerData* data) {
-    if (data == NULL) {
-        return HAL_ERROR;
-    }
-
-    if (data->current_state != data->next_state) {
-        data->current_state = data->next_state;
-        data->state_enter_ticks = xTaskGetTickCount();
-        printf("[TASK_MGR] State changed to: %s\r\n", state_to_string(data->current_state));
-    }
-
-    switch (data->current_state) {
-        case TASK_MGR_STATE_INIT:
-        case TASK_MGR_STATE_DEINIT:
-        case TASK_MGR_STATE_IDLE:
-        case TASK_MGR_STATE_MODE1:
-        case TASK_MGR_STATE_MODE2:
-        case TASK_MGR_STATE_MODE3:
-            break;
-        default:
+    for (uint8_t i = 0; i < TASK_MGR_MODE_COUNT; i++) {
+        if (config->modes[i].start == NULL || data->tasks[i] != NULL) {
             return HAL_ERROR;
+        }
+    }
+    for (uint8_t i = 0; i < TASK_MGR_SERVICE_COUNT; i++) {
+        if (config->services[i].start == NULL || data->services[i] != NULL) {
+            return HAL_ERROR;
+        }
     }
 
+    vTaskSuspendAll();
+    if (xTaskCreate(task_manager_run, "task_manager", TASK_MGR_STACK_WORDS, data,
+                    tskIDLE_PRIORITY + 1U, &data->handle) != pdPASS) {
+        goto error;
+    }
+
+    for (uint8_t i = 0; i < TASK_MGR_MODE_COUNT; i++) {
+        TaskHandle_t created = NULL;
+        if (config->modes[i].start(config->modes[i].parameter, data->handle, &created) != HAL_OK ||
+            created == NULL || created == data->handle) {
+            goto error;
+        }
+        for (uint8_t j = 0; j < i; j++) {
+            if (created == data->tasks[j]) {
+                goto error;
+            }
+        }
+        data->tasks[i] = created;
+        vTaskSuspend(created);
+    }
+    for (uint8_t i = 0; i < TASK_MGR_SERVICE_COUNT; i++) {
+        TaskHandle_t created = NULL;
+        if (config->services[i].start(config->services[i].parameter, data->handle, &created) != HAL_OK ||
+            created == NULL || created == data->handle) {
+            goto error;
+        }
+        for (uint8_t j = 0; j < TASK_MGR_MODE_COUNT; j++) {
+            if (created == data->tasks[j]) {
+                goto error;
+            }
+        }
+        for (uint8_t j = 0; j < i; j++) {
+            if (created == data->services[j]) {
+                goto error;
+            }
+        }
+        data->services[i] = created;
+    }
+    (void)xTaskResumeAll();
     return HAL_OK;
+
+error:
+    for (uint8_t i = 0; i < TASK_MGR_SERVICE_COUNT; i++) {
+        if (data->services[i] != NULL) {
+            vTaskDelete(data->services[i]);
+        }
+    }
+    for (uint8_t i = 0; i < TASK_MGR_MODE_COUNT; i++) {
+        if (data->tasks[i] != NULL) {
+            vTaskDelete(data->tasks[i]);
+        }
+    }
+    if (data->handle != NULL) {
+        vTaskDelete(data->handle);
+    }
+    memset(data, 0, sizeof(*data));
+    (void)xTaskResumeAll();
+    printf("[TASK_MGR] ERROR: Task creation failed\r\n");
+    return HAL_ERROR;
 }

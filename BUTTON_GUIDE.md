@@ -1,8 +1,8 @@
-# Button Manager - Гнучкий Менеджер Кнопок
+# Button - Керування кнопками
 
 ## Огляд
 
-`ButtonManager` - це модуль для керування довільною кількістю кнопок з програмним антидребізком.
+`ButtonData` - це модуль для керування довільною кількістю кнопок з програмним антидребізком.
 
 **Переваги:**
 - Динамічна кількість кнопок (до 8 за замовчуванням)
@@ -16,19 +16,19 @@
 ### 1. Ініціалізація менеджера
 
 ```c
-ButtonManager btn_mgr;
-HAL_StatusTypeDef err = button_manager_init(&btn_mgr);
+ButtonData btn_mgr;
+HAL_StatusTypeDef err = button_init(&btn_mgr);
 ```
 
 **Параметри:**
-- `bm` - вказівник на структуру ButtonManager
+- `bm` - вказівник на структуру ButtonData
 
 **Повертає:**
 - `HAL_OK` - успіх
 - `HAL_ERROR` - вказівник менеджера дорівнює NULL
 
 **Що робить:**
-- Очищує структуру ButtonManager
+- Очищує структуру ButtonData
 - Встановлює лічильник кнопок в 0
 - Готує до додавання кнопок
 
@@ -38,7 +38,7 @@ HAL_StatusTypeDef err = button_manager_init(&btn_mgr);
 
 ```c
 uint8_t mode_index;
-HAL_StatusTypeDef err = button_manager_add_button(&btn_mgr,
+HAL_StatusTypeDef err = button_add(&btn_mgr,
                                      GPIOC,           // GPIO порт
                                      GPIO_PIN_14,     // GPIO пін
                                      "MODE",          // ім'я кнопки
@@ -47,7 +47,7 @@ HAL_StatusTypeDef err = button_manager_add_button(&btn_mgr,
 ```
 
 **Параметри:**
-- `bm` - вказівник на ButtonManager
+- `bm` - вказівник на ButtonData
 - `port` - GPIO_TypeDef* (GPIOA, GPIOB, GPIOC...)
 - `pin` - uint16_t (GPIO_PIN_0 до GPIO_PIN_15)
 - `name` - const char* (ім'я для логування)
@@ -72,11 +72,11 @@ HAL_StatusTypeDef err = button_manager_add_button(&btn_mgr,
 ```c
 uint32_t now_ticks = xTaskGetTickCount();
 bool pressed;
-HAL_StatusTypeDef status = button_manager_read(&btn_mgr, mode_index, now_ticks, &pressed);
+HAL_StatusTypeDef status = button_read(&btn_mgr, mode_index, now_ticks, &pressed);
 ```
 
 **Параметри:**
-- `bm` - вказівник на ButtonManager
+- `bm` - вказівник на ButtonData
 - `button_index` - uint8_t (індекс кнопки, як вона була додана)
 - `now_ticks` - uint32_t (поточний тік FreeRTOS)
 - `pressed` - вказівник на ознаку нового натискання; записується лише при успіху
@@ -95,7 +95,7 @@ HAL_StatusTypeDef status = button_manager_read(&btn_mgr, mode_index, now_ticks, 
 ### 4. Видалення кнопки
 
 ```c
-HAL_StatusTypeDef err = button_manager_remove_button(&btn_mgr, mode_index);
+HAL_StatusTypeDef err = button_remove(&btn_mgr, mode_index);
 ```
 
 Функція видаляє кнопку за індексом та деініціалізує її GPIO-піни, якщо вони не використовуються іншими кнопками менеджера. Індекси інших кнопок не змінюються; звільнений індекс може бути присвоєний новій кнопці.
@@ -111,15 +111,15 @@ HAL_StatusTypeDef err = button_manager_remove_button(&btn_mgr, mode_index);
 ### Спосіб 1: Дві кнопки (як у демо)
 
 ```c
-ButtonManager btn_mgr;
+ButtonData btn_mgr;
 uint8_t mode_index;
 uint8_t confirm_index;
 
 __HAL_RCC_GPIOA_CLK_ENABLE();
 __HAL_RCC_GPIOC_CLK_ENABLE();
-if (button_manager_init(&btn_mgr) != HAL_OK ||
-    button_manager_add_button(&btn_mgr, GPIOA, GPIO_PIN_0, "MODE", 0, &mode_index) != HAL_OK ||
-    button_manager_add_button(&btn_mgr, GPIOC, GPIO_PIN_15, "CONFIRM", 0, &confirm_index) != HAL_OK) {
+if (button_init(&btn_mgr) != HAL_OK ||
+    button_add(&btn_mgr, GPIOA, GPIO_PIN_0, "MODE", 0, &mode_index) != HAL_OK ||
+    button_add(&btn_mgr, GPIOC, GPIO_PIN_15, "CONFIRM", 0, &confirm_index) != HAL_OK) {
     printf("Button setup failed\r\n");
     return;
 }
@@ -129,14 +129,14 @@ for (;;) {
     uint32_t ticks = xTaskGetTickCount();
 
     bool mode;
-    if (button_manager_read(&btn_mgr, mode_index, ticks, &mode) != HAL_OK) {
+    if (button_read(&btn_mgr, mode_index, ticks, &mode) != HAL_OK) {
         printf("MODE button read failed\r\n");
     } else if (mode) {
         printf("MODE button pressed!\r\n");
     }
 
     bool confirm;
-    if (button_manager_read(&btn_mgr, confirm_index, ticks, &confirm) != HAL_OK) {
+    if (button_read(&btn_mgr, confirm_index, ticks, &confirm) != HAL_OK) {
         printf("CONFIRM button read failed\r\n");
     } else if (confirm) {
         printf("CONFIRM button pressed!\r\n");
@@ -149,13 +149,13 @@ for (;;) {
 ### Спосіб 2: Три кнопки
 
 ```c
-ButtonManager btn_mgr;
+ButtonData btn_mgr;
 uint8_t indices[3];
 
-if (button_manager_init(&btn_mgr) != HAL_OK ||
-    button_manager_add_button(&btn_mgr, GPIOC, GPIO_PIN_13, "BUTTON1", 15, &indices[0]) != HAL_OK ||
-    button_manager_add_button(&btn_mgr, GPIOC, GPIO_PIN_14, "BUTTON2", 20, &indices[1]) != HAL_OK ||
-    button_manager_add_button(&btn_mgr, GPIOC, GPIO_PIN_15, "BUTTON3", 25, &indices[2]) != HAL_OK) {
+if (button_init(&btn_mgr) != HAL_OK ||
+    button_add(&btn_mgr, GPIOC, GPIO_PIN_13, "BUTTON1", 15, &indices[0]) != HAL_OK ||
+    button_add(&btn_mgr, GPIOC, GPIO_PIN_14, "BUTTON2", 20, &indices[1]) != HAL_OK ||
+    button_add(&btn_mgr, GPIOC, GPIO_PIN_15, "BUTTON3", 25, &indices[2]) != HAL_OK) {
     printf("Button setup failed\r\n");
     return;
 }
@@ -166,7 +166,7 @@ for (;;) {
 
     for (int i = 0; i < 3; i++) {
         bool pressed;
-        if (button_manager_read(&btn_mgr, indices[i], ticks, &pressed) != HAL_OK) {
+        if (button_read(&btn_mgr, indices[i], ticks, &pressed) != HAL_OK) {
             printf("Button %d read failed\r\n", i);
         } else if (pressed) {
             printf("Button %d pressed!\r\n", i);
@@ -180,15 +180,15 @@ for (;;) {
 ### Спосіб 3: З різними антидребізками
 
 ```c
-ButtonManager btn_mgr;
+ButtonData btn_mgr;
 uint8_t fast_index;
 uint8_t normal_index;
 uint8_t slow_index;
 
-if (button_manager_init(&btn_mgr) != HAL_OK ||
-    button_manager_add_button(&btn_mgr, GPIOC, GPIO_PIN_13, "FAST", 10, &fast_index) != HAL_OK ||
-    button_manager_add_button(&btn_mgr, GPIOC, GPIO_PIN_14, "NORMAL", 20, &normal_index) != HAL_OK ||
-    button_manager_add_button(&btn_mgr, GPIOC, GPIO_PIN_15, "SLOW", 50, &slow_index) != HAL_OK) {
+if (button_init(&btn_mgr) != HAL_OK ||
+    button_add(&btn_mgr, GPIOC, GPIO_PIN_13, "FAST", 10, &fast_index) != HAL_OK ||
+    button_add(&btn_mgr, GPIOC, GPIO_PIN_14, "NORMAL", 20, &normal_index) != HAL_OK ||
+    button_add(&btn_mgr, GPIOC, GPIO_PIN_15, "SLOW", 50, &slow_index) != HAL_OK) {
     printf("Button setup failed\r\n");
     return;
 }
@@ -226,7 +226,7 @@ typedef struct {
 typedef struct {
     ButtonState buttons[BTN_MAX_BUTTONS];  // Масив кнопок
     uint8_t button_count;                   // Кількість активних кнопок
-} ButtonManager;
+} ButtonData;
 ```
 
 ---
@@ -236,9 +236,9 @@ typedef struct {
 Кожна операція виводиться в логи:
 
 ```
-[BTN_MGR] Manager initialized, max buttons: 8
-[BTN_MGR] Button 'MODE' added (index 0, debounce=20ms)
-[BTN_MGR] Button 'CONFIRM' added (index 1, debounce=20ms)
+[BUTTON] Initialized, max buttons: 8
+[BUTTON] Button 'MODE' added (index 0, debounce=20ms)
+[BUTTON] Button 'CONFIRM' added (index 1, debounce=20ms)
 ```
 
 ---
@@ -253,7 +253,7 @@ typedef struct {
 
 4. **Індекси кнопок** - використовуйте індекси, отримані через `add_button`
 
-5. **Максимальна кількість** - змініть `BTN_MAX_BUTTONS` у button_manager.h якщо потрібно більше 8 кнопок
+5. **Максимальна кількість** - змініть `BTN_MAX_BUTTONS` у button.h якщо потрібно більше 8 кнопок
 
 ---
 

@@ -2,50 +2,43 @@
 
 ## Огляд проекту
 
-Цей демопроект демонструє спосіб організації FreeRTOS-застосунків з використанням FSM (Finite State Machine), управління LED з кількома режимами та обробки кнопок з антидребізком.
+Цей демопроект демонструє організацію FreeRTOS-задач, керування LED з кількома режимами та обробку кнопок з антидребізком.
 
 Проект складається з трьох основних компонентів:
 
-### 1. Task Manager (FSM - Finite State Machine)
+### 1. Task Manager
 **Файли:** `task_manager.h`, `task_manager.c`
 
-**Призначення:** Управління станами системи та режимами роботи.
+**Призначення:** Запуск задач, очікування сповіщень і перемикання задач режимів.
 
-**Стани FSM:**
-- **INIT** - ініціалізація системи
-- **DEINIT** - деініціалізація (підготовка до вимкнення)
-- **IDLE** - очікування команд
-- **MODE1** - режим 1 (послідовне циклювання LED)
-- **MODE2** - режим 2 (послідовне ввімкнення, всі разом вимкнення)
-- **MODE3** - режим 3 (синхронне блимання всіх LED)
-
-**Основні функції:**
+**Запуск:**
 ```c
-HAL_StatusTypeDef task_manager_init(TaskManagerData* data);
-// Ініціалізація FSM, встановлення стану INIT
-
-HAL_StatusTypeDef task_manager_set_next_mode(TaskManagerData* data);
-// Перехід на наступний режим циклічно (1 -> 2 -> 3 -> 1)
-
-HAL_StatusTypeDef task_manager_confirm_mode(TaskManagerData* data);
-// Затвердження вибраного режиму та перехід у відповідний стан
-
-HAL_StatusTypeDef task_manager_process(TaskManagerData* data);
-// Основна функція обробки - викликається в циклі
+HAL_StatusTypeDef task_manager_start(TaskManagerData* data,
+                                     const TaskManagerConfig* config);
 ```
 
-Функції повертають `HAL_OK` при успіху або `HAL_ERROR` при хибному параметрі чи стані.
+Функція повертає `HAL_OK` або `HAL_ERROR`. Застосунок нульово ініціалізує `TaskManagerData` та передає функції створення задач і їхні аргументи через `TaskManagerConfig`. Менеджер створює задачі режимів і задачу кнопок; при помилці видаляє вже створені задачі.
+
+Функції створення отримують аргумент, дескриптор менеджера й вихідний параметр дескриптора нової задачі. Вони не повинні блокуватися, оскільки викликаються при призупиненому планувальнику, і мають повертати дескриптор лише при успіху. Аргументи задач повинні існувати протягом їхньої роботи. Після запуску `data->handle` використовується для надсилання сповіщень `TASK_MGR_EVENT_NEXT` і `TASK_MGR_EVENT_CONFIRM`.
+
+Сповіщення використовують `eSetBits`: однакові події, які надійшли до обробки менеджером, об'єднуються. Якщо обидва біти надійшли разом, спочатку вибирається наступний режим, потім він підтверджується.
+
+Менеджер зберігає дескриптори всіх створених задач і в `mode_states` записує, який режим він активував або призупинив. Це стан, заданий менеджером, а не поточний стан планувальника: блокування на затримці та самостійне призупинення через помилку не відстежуються. Стан задачі кнопок менеджер не відстежує.
 
 ---
 
-### 2. LED Task Manager
-**Файли:** `led_task_manager.h`, `led_task_manager.c`
+### 2. Задачі світлодіодів
+**Файли:** `src/task_1`, `src/task_2`, `src/task_3` і спільний модуль `src/led.c`, `src/led.h`
 
-**Призначення:** Управління трьома LED з трьома різними режимами роботи.
+Кожна задача отримує в аргументі вказівник на спільну структуру `LedTaskData`. Неактивні задачі призупинені, а обрана задача керує світлодіодами у власному циклі.
+
+Кожен LED має власні порт і пін. Світлодіоди на одному порту перемикаються одним записом; для різних портів записи виконуються послідовно.
+
+Менеджер не змінює стан світлодіодів при перемиканні: він залишається таким, яким його встановила попередня задача, до наступної зміни новою задачею. Призупинена під час `vTaskDelay()` задача після відновлення продовжує виконання без очікування залишку цієї затримки, тому перша фаза може бути коротшою.
 
 **LED режими:**
 
-#### Mode 1: SEQUENTIAL_CYCLE
+#### Mode 1: task_1
 ```
 Часова шкала:
 0.0s ━━━━━━━ LED A ━━━━━━━ (0.5s)
@@ -57,7 +50,7 @@ HAL_StatusTypeDef task_manager_process(TaskManagerData* data);
 Період циклю: 1.5s
 ```
 
-#### Mode 2: SEQUENTIAL_TOGETHER
+#### Mode 2: task_2
 ```
 Часова шкала:
 0.0s ━━━━━━━ LED A ━━━━━━━ (0.5s)
@@ -70,7 +63,7 @@ HAL_StatusTypeDef task_manager_process(TaskManagerData* data);
 Період циклю: 2.0s
 ```
 
-#### Mode 3: BLINK_TOGETHER
+#### Mode 3: task_3
 ```
 Часова шкала:
 0.0s ═══════ ВСІ ВКЛЮЧЕНІ ════ (0.5s)
@@ -83,25 +76,25 @@ HAL_StatusTypeDef task_manager_process(TaskManagerData* data);
 
 **Основні функції:**
 ```c
-HAL_StatusTypeDef led_task_manager_init(LedTaskData* data, GPIO_TypeDef* port,
-                                        uint16_t pin_a, uint16_t pin_b, uint16_t pin_c,
-                                        LedMode mode);
-// Ініціалізація з вказанням трьох LED і початкового режиму
-
-HAL_StatusTypeDef led_task_manager_set_mode(LedTaskData* data, LedMode mode);
-// Зміна режиму в рунтаймі
-
-HAL_StatusTypeDef led_task_manager_process(LedTaskData* data, uint32_t now_ticks);
-// Основна функція обробки - викликається регулярно з поточним значенням тактів
-
-HAL_StatusTypeDef led_task_manager_all_off(LedTaskData* data);
-// Вимкнення всіх LED
+HAL_StatusTypeDef led_init(LedTaskData* data);
+HAL_StatusTypeDef led_write(const LedTaskData* data, uint8_t index, GPIO_PinState state);
+HAL_StatusTypeDef led_write_all(const LedTaskData* data, GPIO_PinState state);
+HAL_StatusTypeDef task_1_start(LedTaskData* leds, TaskHandle_t* handle);
+HAL_StatusTypeDef task_2_start(LedTaskData* leds, TaskHandle_t* handle);
+HAL_StatusTypeDef task_3_start(LedTaskData* leds, TaskHandle_t* handle);
+void task_1_run(void* parameter);
+void task_2_run(void* parameter);
+void task_3_run(void* parameter);
 ```
+
+Перед викликом `led_init()` заповніть `data->leds` парами порт/пін і ввімкніть тактування кожного використаного порту. Піни мають бути окремими й не повторюватися на одному порту. `led_write()` керує LED за індексом `LED_INDEX_A`, `LED_INDEX_B` або `LED_INDEX_C`; `led_write_all()` керує всіма LED. Аргумент `parameter` кожної задачі вказує на `LedTaskData`, яка має існувати протягом роботи задач. Функції задач повертають `void` відповідно до API FreeRTOS.
+
+Функції `task_1_start()`, `task_2_start()` і `task_3_start()` створюють відповідну задачу та записують її дескриптор лише при успіху. Задача може почати роботу одразу; у демо менеджер призупиняє планувальник на час створення всіх задач і призупиняє задачі режимів.
 
 ---
 
-### 3. Button Manager
-**Файли:** `button_manager.h`, `button_manager.c`
+### 3. Button
+**Файли:** `button.h`, `button.c`
 
 **Призначення:** Обробка кнопок із програмним антидребізком.
 
@@ -118,13 +111,12 @@ HAL_StatusTypeDef led_task_manager_all_off(LedTaskData* data);
 
 **Основні функції:**
 ```c
-HAL_StatusTypeDef button_manager_init(ButtonManager* bm);
-HAL_StatusTypeDef button_manager_add_button(ButtonManager* bm, GPIO_TypeDef* port, uint16_t pin,
-                                            const char* name, uint32_t debounce_ms,
-                                            uint8_t* button_index);
-HAL_StatusTypeDef button_manager_remove_button(ButtonManager* bm, uint8_t button_index);
-HAL_StatusTypeDef button_manager_read(ButtonManager* bm, uint8_t button_index,
-                                      uint32_t now_ticks, bool* pressed);
+HAL_StatusTypeDef button_init(ButtonData* bm);
+HAL_StatusTypeDef button_add(ButtonData* bm, GPIO_TypeDef* port, uint16_t pin,
+                             const char* name, uint32_t debounce_ms, uint8_t* button_index);
+HAL_StatusTypeDef button_remove(ButtonData* bm, uint8_t button_index);
+HAL_StatusTypeDef button_read(ButtonData* bm, uint8_t button_index,
+                              uint32_t now_ticks, bool* pressed);
 ```
 
 Функції повертають `HAL_OK` або `HAL_ERROR`. Результат читання записується в `pressed` при успішному виклику.
@@ -133,29 +125,24 @@ HAL_StatusTypeDef button_manager_read(ButtonManager* bm, uint8_t button_index,
 
 ## Архітектура FreeRTOS Задач
 
-### LED Control Task (`led_control_task`)
+### Задачі режимів (`task_1_run`, `task_2_run`, `task_3_run`)
 - **Пріоритет:** `tskIDLE_PRIORITY + 1`
 - **Stack:** 512 слів
-- **Період:** 50 мс
-- **Задача:** Регулярно викликає `led_task_manager_process()` для оновлення стану LED
+- **Тривалість фази:** 500 мс
+- **Задача:** Після активації керує світлодіодами у відповідному режимі.
 
-### Button Control Task (`button_control_task`)
+### Задача кнопок (`task_button_run`)
+- **Файли:** `src/task_button/task_button.c`, `src/task_button/task_button.h`
 - **Пріоритет:** `tskIDLE_PRIORITY + 1`
 - **Stack:** 512 слів
 - **Період:** 10 мс
-- **Задача:**
-  1. Читає стан обох кнопок
-  2. При натисканні на кнопку режиму викликає `task_manager_set_next_mode()`
-  3. При натисканні на кнопку затвердження викликає `task_manager_confirm_mode()`
-  4. Передає новий режим LED-задачі через чергу
+- **Задача:** Читає кнопки з антидребізком і надсилає сповіщення менеджеру.
+- **Запуск:** `task_button_start()` отримує структуру з кнопками, їхніми індексами, дескриптором отримувача та бітами подій і повертає HAL-статус та дескриптор задачі при успіху. Застосунок задає отримувача й біти подій; задача кнопок не залежить від менеджера. Структура та кнопки мають існувати протягом роботи задачі.
 
-### Demo Heartbeat Task (`heartbeat_task`)
+### Task Manager (`task_manager_run`)
 - **Пріоритет:** `tskIDLE_PRIORITY + 1`
 - **Stack:** 512 слів
-- **Період:** 5000 мс (5 с)
-- **Задача:** Виводить повідомлення про роботу демо
-
----
+- **Задача:** Очікує сповіщення, вибирає режим і після підтвердження призупиняє попередню задачу та відновлює вибрану.
 
 ## Потік виконання (Flow)
 
@@ -164,30 +151,17 @@ HAL_StatusTypeDef button_manager_read(ButtonManager* bm, uint8_t button_index,
     ↓
 Ініціалізація:
   - Три LED (A, B, C)
-  - Task Manager FSM
-  - Button Manager
-  - LED Task Manager
+  - Task Manager
+  - Модуль Button
+  - Модуль LED
     ↓
-Основний цикл:
-  ┌──────────────────────────────────────┐
-  │ Button Control Task (період 10ms)    │
-  │  - читає кнопки з антидребізком      │
-  │  - викликає task_manager_*()         │
-  │  - передає режим LED через чергу     │
-  │  - викликає task_manager_process()   │
-  └──────────────────────────────────────┘
-            ↓
-  ┌──────────────────────────────────────┐
-  │ LED Control Task (період 50ms)       │
-  │  - викликає led_task_manager_process()│
-  │  - оновлює стан LED                  │
-  │  - отримує режим із черги            │
-  └──────────────────────────────────────┘
-            ↓
-  ┌──────────────────────────────────────┐
-  │ Heartbeat Task (частота 5000ms)      │
-  │  - виводить діагностику              │
-  └──────────────────────────────────────┘
+Застосунок запускає менеджер із функціями створення задач.
+Менеджер створює всі задачі та призупиняє задачі режимів.
+Менеджер запускає режим 1.
+Задача кнопок надсилає сповіщення Mode і Confirm менеджеру.
+Кнопка Mode вибирає режим; кнопка Confirm підтверджує його.
+Менеджер призупиняє активну задачу.
+Менеджер відновлює вибрану задачу.
 ```
 
 ---
@@ -211,6 +185,11 @@ HAL_StatusTypeDef button_manager_read(ButtonManager* bm, uint8_t button_index,
 ### 1. Запуск демо
 
 Демо запускається з `main_cpp()` у `src/app/main_app.cpp`.
+
+Для п'яти задач демо та системних задач налаштовано 24 КіБ купи FreeRTOS.
+Стек стартової `defaultTask` становить 2048 байтів, оскільки вона ініціалізує
+компоненти та викликає `printf`. Повідомлення до готовності USB CDC можуть бути
+втрачені; їх відсутність не зупиняє демо.
 
 ### 2. Компіляція
 
@@ -246,10 +225,9 @@ pio device monitor -b 115200
 ## Приклад логів у монітор
 
 ```
-[HEARTBEAT] demo running
-[TASK_MGR] Mode cycled to: 1
-[TASK_MGR] Mode confirmed: 1 -> Transitioning to MODE1
-[TASK_MGR] State changed to: MODE1
+[TASK_MGR] Active mode: 1
+[TASK_MGR] Selected mode: 2
+[TASK_MGR] Active mode: 2
 ...
 ```
 
@@ -259,29 +237,11 @@ pio device monitor -b 115200
 
 ### Добавлення четвертого режиму
 
-Змініть в `led_task_manager.h`:
-
-```c
-typedef enum {
-    LED_MODE_SEQUENTIAL_CYCLE = 1,
-    LED_MODE_SEQUENTIAL_TOGETHER = 2,
-    LED_MODE_BLINK_TOGETHER = 3,
-    LED_MODE_CUSTOM = 4  // Новий режим
-} LedMode;
-```
-
-Додайте обробку у функції `led_task_manager_process()` в `led_task_manager.c`:
-
-```c
-case LED_MODE_CUSTOM: {
-    // Ваша логіка
-    break;
-}
-```
+Додайте окрему задачу, змініть `TASK_MGR_MODE_COUNT` і розширте масиви задач у `main_app.cpp`.
 
 ### Додавання третьої кнопки
 
-Додайте кнопку через `button_manager_add_button()` і використовуйте отриманий індекс для читання.
+Додайте кнопку через `button_add()` і використовуйте отриманий індекс для читання.
 
 ---
 
@@ -289,9 +249,9 @@ case LED_MODE_CUSTOM: {
 
 1. **Перевірте GPIO конфігурацію** - переконайтесь, що кнопки та LED підключені до вказаних пінів.
 
-2. **Налаштуйте антидребізк** - якщо кнопки дають помилкові натиски, збільште `debounce_ms` у `button_manager.c`.
+2. **Налаштуйте антидребізк** - якщо кнопки дають помилкові натиски, збільште `debounce_ms` у `button.c`.
 
-3. **Змініть періоди** - редагуйте `phase_duration_ms` у демо для настройки швидкості LED.
+3. **Змініть період** - відредагуйте `LED_PHASE_DURATION_MS` у `led.h`.
 
 4. **Додайте обробку помилок** - для виробничого кода додайте перевірку NULL-покажчиків.
 
@@ -301,9 +261,9 @@ case LED_MODE_CUSTOM: {
 
 ## Відомі обмеження
 
-1. **Спільний порт LED** - три світлодіоди LED-менеджера мають бути підключені до одного GPIO-порту.
+1. **Різні порти LED** - перемикання різних портів не є апаратно одночасним.
 
-2. **Фіксовані GPIO** - пін GPIO закодовані. Для гнучкості передайте їх як параметри.
+2. **GPIO LED** - порти та піни задаються у `main_app.cpp`; для додаткових портів потрібно ввімкнути тактування.
 
 3. **GPIO кнопок** - PA0 і PC15 мають бути доступні як входи; зовнішня кнопка PC15 підключається до землі.
 

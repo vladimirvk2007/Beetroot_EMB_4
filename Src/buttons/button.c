@@ -1,30 +1,29 @@
-#include "button_manager.h"
+#include "button.h"
 #include "FreeRTOS.h"
 #include "task.h"
 #include <stdio.h>
 #include <string.h>
 
-HAL_StatusTypeDef button_manager_init(ButtonManager* bm) {
+HAL_StatusTypeDef button_init(ButtonData* bm) {
     if (bm == NULL) {
         return HAL_ERROR;
     }
 
-    memset(bm, 0, sizeof(ButtonManager));
+    memset(bm, 0, sizeof(ButtonData));
     bm->button_count = 0;
 
-    printf("[BTN_MGR] Manager initialized, max buttons: %d\r\n", BTN_MAX_BUTTONS);
+    printf("[BUTTON] Initialized, max buttons: %d\r\n", BTN_MAX_BUTTONS);
     return HAL_OK;
 }
 
-HAL_StatusTypeDef button_manager_add_button(ButtonManager* bm, GPIO_TypeDef* port, uint16_t pin,
-                                            const char* name, uint32_t debounce_ms,
-                                            uint8_t* button_index) {
+HAL_StatusTypeDef button_add(ButtonData* bm, GPIO_TypeDef* port, uint16_t pin,
+                             const char* name, uint32_t debounce_ms, uint8_t* button_index) {
     if (bm == NULL || port == NULL || button_index == NULL) {
         return HAL_ERROR;
     }
 
     if (bm->button_count >= BTN_MAX_BUTTONS) {
-        printf("[BTN_MGR] ERROR: Cannot add button '%s' - max buttons reached\r\n", name);
+        printf("[BUTTON] ERROR: Cannot add button '%s' - max buttons reached\r\n", name);
         return HAL_ERROR;
     }
 
@@ -56,12 +55,12 @@ HAL_StatusTypeDef button_manager_add_button(ButtonManager* bm, GPIO_TypeDef* por
     bm->button_count++;
     *button_index = idx;
 
-    printf("[BTN_MGR] Button '%s' added (index %d, debounce=%lums)\r\n",
+    printf("[BUTTON] Button '%s' added (index %d, debounce=%lums)\r\n",
            name, idx, (unsigned long)bm->buttons[idx].debounce_ms);
     return HAL_OK;
 }
 
-HAL_StatusTypeDef button_manager_remove_button(ButtonManager* bm, uint8_t button_index) {
+HAL_StatusTypeDef button_remove(ButtonData* bm, uint8_t button_index) {
     if (bm == NULL) {
         return HAL_ERROR;
     }
@@ -87,12 +86,17 @@ HAL_StatusTypeDef button_manager_remove_button(ButtonManager* bm, uint8_t button
     return HAL_OK;
 }
 
-static HAL_StatusTypeDef button_read_with_debounce(ButtonState* btn, uint32_t now_ticks,
-                                                   bool* pressed) {
-    if (btn == NULL || btn->port == NULL || pressed == NULL) {
+HAL_StatusTypeDef button_read(ButtonData* bm, uint8_t button_index,
+                              uint32_t now_ticks, bool* pressed) {
+    if (bm == NULL || pressed == NULL) {
         return HAL_ERROR;
     }
 
+    if (button_index >= BTN_MAX_BUTTONS || bm->buttons[button_index].port == NULL) {
+        return HAL_ERROR;
+    }
+
+    ButtonState* btn = &bm->buttons[button_index];
     *pressed = false;
     bool is_pressed = HAL_GPIO_ReadPin(btn->port, btn->pin) == BTN_ACTIVE_LEVEL;
     if (is_pressed != btn->raw_pressed) {
@@ -108,17 +112,4 @@ static HAL_StatusTypeDef button_read_with_debounce(ButtonState* btn, uint32_t no
     }
 
     return HAL_OK;
-}
-
-HAL_StatusTypeDef button_manager_read(ButtonManager* bm, uint8_t button_index,
-                                      uint32_t now_ticks, bool* pressed) {
-    if (bm == NULL || pressed == NULL) {
-        return HAL_ERROR;
-    }
-
-    if (button_index >= BTN_MAX_BUTTONS || bm->buttons[button_index].port == NULL) {
-        return HAL_ERROR;
-    }
-
-    return button_read_with_debounce(&bm->buttons[button_index], now_ticks, pressed);
 }

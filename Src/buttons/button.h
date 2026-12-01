@@ -1,5 +1,5 @@
-#ifndef BUTTON_MANAGER_H
-#define BUTTON_MANAGER_H
+#ifndef BUTTON_H
+#define BUTTON_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -26,25 +26,24 @@ typedef struct {
 typedef struct {
     ButtonState buttons[BTN_MAX_BUTTONS];
     uint8_t button_count;
-} ButtonManager;
+} ButtonData;
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-HAL_StatusTypeDef button_manager_init(ButtonManager* bm);
+HAL_StatusTypeDef button_init(ButtonData* bm);
 /* Індекс записується лише при успіху; рядок name має існувати до видалення кнопки. */
-HAL_StatusTypeDef button_manager_add_button(ButtonManager* bm, GPIO_TypeDef* port, uint16_t pin,
-                                            const char* name, uint32_t debounce_ms,
-                                            uint8_t* button_index);
+HAL_StatusTypeDef button_add(ButtonData* bm, GPIO_TypeDef* port, uint16_t pin,
+                             const char* name, uint32_t debounce_ms, uint8_t* button_index);
 /* Індекси інших кнопок не змінюються; звільнений індекс може бути використаний знову. */
-HAL_StatusTypeDef button_manager_remove_button(ButtonManager* bm, uint8_t button_index);
+HAL_StatusTypeDef button_remove(ButtonData* bm, uint8_t button_index);
 /* pressed дорівнює true лише один раз на підтверджене натискання; час задається в тактах. */
-HAL_StatusTypeDef button_manager_read(ButtonManager* bm, uint8_t button_index,
-                                      uint32_t now_ticks, bool* pressed);
+HAL_StatusTypeDef button_read(ButtonData* bm, uint8_t button_index,
+                              uint32_t now_ticks, bool* pressed);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif // BUTTON_MANAGER_H
+#endif // BUTTON_H
