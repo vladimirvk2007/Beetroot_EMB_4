@@ -6,11 +6,7 @@
 static void task_manager_run(void* parameter) {
     TaskManagerData* data = parameter;
     uint8_t selected = 0;
-    uint8_t active = 0;
-
-    data->mode_states[active] = TASK_MGR_MODE_ACTIVE;
-    vTaskResume(data->tasks[active]);
-    printf("[TASK_MGR] Active mode: %u\r\n", (unsigned int)(active + 1U));
+    uint8_t active = TASK_MGR_MODE_COUNT;
 
     while (1) {
         uint32_t events = 0;
@@ -24,8 +20,10 @@ static void task_manager_run(void* parameter) {
         }
         if ((events & TASK_MGR_EVENT_CONFIRM) != 0U) {
             if (selected != active) {
-                vTaskSuspend(data->tasks[active]);
-                data->mode_states[active] = TASK_MGR_MODE_SUSPENDED;
+                if (active < TASK_MGR_MODE_COUNT) {
+                    vTaskSuspend(data->tasks[active]);
+                    data->mode_states[active] = TASK_MGR_MODE_SUSPENDED;
+                }
                 active = selected;
                 data->mode_states[active] = TASK_MGR_MODE_ACTIVE;
                 vTaskResume(data->tasks[active]);
@@ -71,6 +69,7 @@ HAL_StatusTypeDef task_manager_start(TaskManagerData* data,
         }
         data->tasks[i] = created;
         vTaskSuspend(created);
+        data->mode_states[i] = TASK_MGR_MODE_SUSPENDED;
     }
     for (uint8_t i = 0; i < TASK_MGR_SERVICE_COUNT; i++) {
         TaskHandle_t created = NULL;
