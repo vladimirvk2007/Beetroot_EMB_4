@@ -15,7 +15,7 @@ static void task_manager_run(void* parameter) {
         }
 
         if ((events & TASK_MGR_EVENT_NEXT) != 0U) {
-            selected = (selected + 1U) % TASK_MGR_MODE_COUNT;
+            selected = (selected + 1U) % (TASK_MGR_MODE_COUNT + 1U);
             printf("[TASK_MGR] Selected mode: %u\r\n", (unsigned int)(selected + 1U));
         }
         if ((events & TASK_MGR_EVENT_CONFIRM) != 0U) {
@@ -25,8 +25,10 @@ static void task_manager_run(void* parameter) {
                     data->mode_states[active] = TASK_MGR_MODE_SUSPENDED;
                 }
                 active = selected;
-                data->mode_states[active] = TASK_MGR_MODE_ACTIVE;
-                vTaskResume(data->tasks[active]);
+                if (active < TASK_MGR_MODE_COUNT) {
+                    data->mode_states[active] = TASK_MGR_MODE_ACTIVE;
+                    vTaskResume(data->tasks[active]);
+                }
             }
             printf("[TASK_MGR] Active mode: %u\r\n", (unsigned int)(active + 1U));
         }
