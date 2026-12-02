@@ -3,6 +3,63 @@
 Приклад для STM32F411CE BlackPill демонструє запуск і перемикання задач
 за допомогою менеджера, двох кнопок і трьох світлодіодів.
 
+## Шарова архітектура
+
+Діаграма показує **структуру** прикладу: його компоненти, їхні шари та зв'язки
+між ними. Вона відповідає на запитання «з чого складається система і як її
+частини взаємодіють», але не показує послідовність перемикання режимів.
+
+```mermaid
+flowchart TB
+    subgraph APP["Ініціалізація застосунку"]
+        main["main_cpp"]
+    end
+
+    subgraph TASKS["Задачі"]
+        manager["task_manager"]
+        button_task["task_button"]
+        modes["task_1 / task_2 / task_3"]
+    end
+
+    subgraph MODULES["Модулі"]
+        button["button"]
+        led["led"]
+    end
+
+    subgraph PLATFORM["Платформа"]
+        rtos["FreeRTOS"]
+        hal["STM32 HAL GPIO"]
+    end
+
+    subgraph HARDWARE["Обладнання"]
+        mcu["STM32F411CE"]
+        io["Кнопки та світлодіоди"]
+    end
+
+    main -->|"конфігурація та запуск"| manager
+    main -.->|"параметри задач"| button_task
+    main -.->|"параметри задач"| modes
+    main -->|"ініціалізація"| button
+    main -->|"ініціалізація"| led
+    manager -.->|"створення та керування"| button_task
+    manager -.->|"створення та перемикання"| modes
+    button_task -.->|"сповіщення через FreeRTOS"| manager
+    button_task --> button
+    modes --> led
+    manager --> rtos
+    button_task --> rtos
+    modes --> rtos
+    button --> hal
+    button --> rtos
+    led --> hal
+    rtos --> mcu
+    hal --> mcu
+    mcu --- io
+```
+
+Пунктирні стрілки показують передавання параметрів і взаємодію під час роботи,
+а не прямі залежності задач від менеджера.
+
 ## Задачі
 
 - `task_manager` створює задачі, отримує сповіщення від кнопок і перемикає режими.
@@ -33,6 +90,56 @@
 Кнопки передають події через сповіщення FreeRTOS. Однакові події, накопичені до
 обробки, об'єднуються; якщо надійшли обидві події, спочатку вибирається наступний
 режим, потім він підтверджується.
+
+## Діаграма станів менеджера
+
+Діаграма показує **поведінку** менеджера: його стани та переходи між ними під
+час отримання подій `Mode` і `Confirm`. На відміну від шарової архітектури, вона
+описує не структуру компонентів, а зміну стану системи під час роботи.
+
+Дві області відстежуються одночасно: перша показує вибраний режим, друга —
+задачу, яку менеджер активував, або стан із призупиненими задачами. Наприклад,
+можна вибрати режим 2, поки працює `task_1`; задача зміниться лише після Confirm.
+Стрілки показують переходи, позначка `[*]` — початковий стан, а ромб — вибір
+переходу за поточним вибраним режимом.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Manager
+    state "Менеджер" as Manager {
+        state "Вибраний режим" as Selection {
+            [*] --> Selected1
+            state "Вибрано 1" as Selected1
+            state "Вибрано 2" as Selected2
+            state "Вибрано 3" as Selected3
+            state "Вибрано 4" as Selected4
+            Selected1 --> Selected2: Mode
+            Selected2 --> Selected3: Mode
+            Selected3 --> Selected4: Mode
+            Selected4 --> Selected1: Mode
+        }
+        --
+        state "Активна задача" as Activation {
+            [*] --> None
+            state "Усі призупинені" as None
+            state "Активна task_1" as Active1
+            state "Активна task_2" as Active2
+            state "Активна task_3" as Active3
+            state Choice <<choice>>
+            None --> Choice: Confirm [вибрано 1, 2 або 3]
+            Active1 --> Choice: Confirm [вибрано не 1]
+            Active2 --> Choice: Confirm [вибрано не 2]
+            Active3 --> Choice: Confirm [вибрано не 3]
+            Choice --> Active1: вибрано 1
+            Choice --> Active2: вибрано 2
+            Choice --> Active3: вибрано 3
+            Choice --> None: вибрано 4
+        }
+    }
+```
+
+Confirm для вже активного режиму не змінює стан задач. Стан «Усі призупинені»
+також є початковим, до першого підтвердження; він не означає вимкнення LED.
 
 ## Підключення
 
