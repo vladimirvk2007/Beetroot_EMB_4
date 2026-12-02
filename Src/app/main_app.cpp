@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include "main.h"
 #include "buttons/button.h"
-#include "led.h"
+#include "led/led.h"
 #include "task_manager/task_manager.h"
 #include "task_1/task_1.h"
 #include "task_2/task_2.h"
@@ -33,25 +33,29 @@ static uint8_t confirm_button_index;
 static ButtonTaskData button_task_data;
 
 /* Передає дані першому режиму. */
-static HAL_StatusTypeDef start_mode_1(void* parameter, TaskHandle_t manager, TaskHandle_t* handle) {
+static HAL_StatusTypeDef start_mode_1(void* parameter, TaskHandle_t manager,
+                                      TaskHandle_t* handle) {
     (void)manager;
     return task_1_start(static_cast<LedTaskData*>(parameter), handle);
 }
 
 /* Передає дані другому режиму. */
-static HAL_StatusTypeDef start_mode_2(void* parameter, TaskHandle_t manager, TaskHandle_t* handle) {
+static HAL_StatusTypeDef start_mode_2(void* parameter, TaskHandle_t manager,
+                                      TaskHandle_t* handle) {
     (void)manager;
     return task_2_start(static_cast<LedTaskData*>(parameter), handle);
 }
 
 /* Передає дані третьому режиму. */
-static HAL_StatusTypeDef start_mode_3(void* parameter, TaskHandle_t manager, TaskHandle_t* handle) {
+static HAL_StatusTypeDef start_mode_3(void* parameter, TaskHandle_t manager,
+                                      TaskHandle_t* handle) {
     (void)manager;
     return task_3_start(static_cast<LedTaskData*>(parameter), handle);
 }
 
 /* Передає задачі кнопок дескриптор менеджера. */
-static HAL_StatusTypeDef start_buttons(void* parameter, TaskHandle_t manager, TaskHandle_t* handle) {
+static HAL_StatusTypeDef start_buttons(void* parameter, TaskHandle_t manager,
+                                       TaskHandle_t* handle) {
     if (parameter == NULL) {
         return HAL_ERROR;
     }

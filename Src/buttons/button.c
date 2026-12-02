@@ -17,7 +17,8 @@ HAL_StatusTypeDef button_init(ButtonData* bm) {
 }
 
 HAL_StatusTypeDef button_add(ButtonData* bm, GPIO_TypeDef* port, uint16_t pin,
-                             const char* name, uint32_t debounce_ms, uint8_t* button_index) {
+                             const char* name, uint32_t debounce_ms,
+                             uint8_t* button_index) {
     if (bm == NULL || port == NULL || button_index == NULL) {
         return HAL_ERROR;
     }
@@ -106,7 +107,8 @@ HAL_StatusTypeDef button_read(ButtonData* bm, uint8_t button_index,
 
     /* Стан змінюється лише після стабільного сигналу протягом часу антибрязкоту. */
     if (btn->raw_pressed != btn->pressed_state &&
-        (uint32_t)(now_ticks - btn->last_change_ticks) >= pdMS_TO_TICKS(btn->debounce_ms)) {
+        (uint32_t)(now_ticks - btn->last_change_ticks) >=
+            pdMS_TO_TICKS(btn->debounce_ms)) {
         btn->pressed_state = btn->raw_pressed;
         *pressed = btn->pressed_state;
     }

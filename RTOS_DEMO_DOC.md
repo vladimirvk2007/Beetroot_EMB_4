@@ -7,7 +7,7 @@
 Проект складається з трьох основних компонентів:
 
 ### 1. Task Manager
-**Файли:** `task_manager.h`, `task_manager.c`
+**Файли:** `src/app/task_manager/task_manager.h`, `src/app/task_manager/task_manager.c`
 
 **Призначення:** Запуск задач, очікування сповіщень і перемикання задач режимів.
 
@@ -28,7 +28,7 @@ HAL_StatusTypeDef task_manager_start(TaskManagerData* data,
 ---
 
 ### 2. Задачі світлодіодів
-**Файли:** `src/task_1`, `src/task_2`, `src/task_3` і спільний модуль `src/led.c`, `src/led.h`
+**Файли:** `src/app/task_1`, `src/app/task_2`, `src/app/task_3` і спільний модуль `src/led/led.c`, `src/led/led.h`
 
 Кожна задача отримує в аргументі вказівник на спільну структуру `LedTaskData`. Неактивні задачі призупинені, а обрана задача керує світлодіодами у власному циклі.
 
@@ -134,7 +134,7 @@ HAL_StatusTypeDef button_read(ButtonData* bm, uint8_t button_index,
 - **Задача:** Після активації керує світлодіодами у відповідному режимі.
 
 ### Задача кнопок (`task_button_run`)
-- **Файли:** `src/task_button/task_button.c`, `src/task_button/task_button.h`
+- **Файли:** `src/app/task_button/task_button.c`, `src/app/task_button/task_button.h`
 - **Пріоритет:** `tskIDLE_PRIORITY + 1`
 - **Stack:** 512 слів
 - **Період:** 10 мс

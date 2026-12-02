@@ -35,10 +35,12 @@ extern "C" {
 HAL_StatusTypeDef button_init(ButtonData* bm);
 /* Індекс записується лише при успіху; рядок name має існувати до видалення кнопки. */
 HAL_StatusTypeDef button_add(ButtonData* bm, GPIO_TypeDef* port, uint16_t pin,
-                             const char* name, uint32_t debounce_ms, uint8_t* button_index);
+                             const char* name, uint32_t debounce_ms,
+                             uint8_t* button_index);
 /* Індекси інших кнопок не змінюються; звільнений індекс може бути використаний знову. */
 HAL_StatusTypeDef button_remove(ButtonData* bm, uint8_t button_index);
-/* pressed дорівнює true лише один раз на підтверджене натискання; час задається в тактах. */
+/* pressed дорівнює true лише один раз на підтверджене натискання;
+ * час задається в тактах. */
 HAL_StatusTypeDef button_read(ButtonData* bm, uint8_t button_index,
                               uint32_t now_ticks, bool* pressed);
 

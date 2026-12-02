@@ -6,7 +6,7 @@
 /*
 ПРИКЛАД 2: ЗАПУСК МЕНЕДЖЕРА ТА НАДСИЛАННЯ ПОДІЙ
 
-#include "task_manager/task_manager.h"
+#include "app/task_manager/task_manager.h"
 
 static TaskManagerData manager;
 
@@ -46,7 +46,8 @@ static void button_task(void* parameter) {
     __HAL_RCC_GPIOC_CLK_ENABLE();
     if (button_init(&buttons) != HAL_OK ||
         button_add(&buttons, GPIOA, GPIO_PIN_0, "MODE", 0, &mode_index) != HAL_OK ||
-        button_add(&buttons, GPIOC, GPIO_PIN_15, "CONFIRM", 0, &confirm_index) != HAL_OK) {
+        button_add(&buttons, GPIOC, GPIO_PIN_15, "CONFIRM", 0,
+                   &confirm_index) != HAL_OK) {
         printf("Button setup failed\r\n");
         vTaskDelete(NULL);
         return;

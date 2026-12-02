@@ -33,7 +33,8 @@ HAL_StatusTypeDef led_write(const LedTaskData* data, uint8_t index, GPIO_PinStat
 
 /* Керує кожним портом окремо, об'єднуючи світлодіоди на одному порту. */
 HAL_StatusTypeDef led_write_all(const LedTaskData* data, GPIO_PinState state) {
-    if (led_validate(data) != HAL_OK || (state != GPIO_PIN_SET && state != GPIO_PIN_RESET)) {
+    if (led_validate(data) != HAL_OK ||
+        (state != GPIO_PIN_SET && state != GPIO_PIN_RESET)) {
         return HAL_ERROR;
     }
 
