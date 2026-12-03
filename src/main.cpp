@@ -46,23 +46,21 @@ extern "C" void app_main() {
     rtc_gpio_pullup_en(BUTTON_IN);
     rtc_gpio_pulldown_dis(BUTTON_IN);
 
+    esp_err_t timerErr = esp_sleep_enable_timer_wakeup(DEEP_SLEEP_TIME_US);
+    if (timerErr != ESP_OK) {
+        printf("Failed to set timer wakeup: %s\n", esp_err_to_name(timerErr));
+        return;
+    }
+
+    esp_err_t ext0Err = esp_sleep_enable_ext0_wakeup(BUTTON_IN, 0);
+    if (ext0Err != ESP_OK) {
+        printf("Failed to set EXT0 wakeup: %s\n", esp_err_to_name(ext0Err));
+        return;
+    }
+
     while (1) {
         if (button.isPressed()) {
             vTaskDelay(pdMS_TO_TICKS(100));
-
-            esp_err_t timerErr = esp_sleep_enable_timer_wakeup(DEEP_SLEEP_TIME_US);
-            if (timerErr != ESP_OK) {
-                printf("Failed to set timer wakeup: %s\n", esp_err_to_name(timerErr));
-                vTaskDelay(pdMS_TO_TICKS(500));
-                continue;
-            }
-            
-            esp_err_t ext0Err = esp_sleep_enable_ext0_wakeup(BUTTON_IN, 0);
-            if (ext0Err != ESP_OK) {
-                printf("Failed to set EXT0 wakeup: %s\n", esp_err_to_name(ext0Err));
-                vTaskDelay(pdMS_TO_TICKS(500));
-                continue;
-            }
 
             printf("Entering deep-sleep...\n");
             vTaskDelay(pdMS_TO_TICKS(100));
@@ -73,4 +71,3 @@ extern "C" void app_main() {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
-
