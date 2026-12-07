@@ -1,71 +1,134 @@
 #include <stdio.h>
 #include "main.h"
-#include "cmsis_os2.h"
 #include "printf/usb_printf.h"
+#include "FreeRTOS.h"
+#include "task.h"
 
-#define LED_GPIO_PORT GPIOA
-#define LED_GPIO_CLK_ENABLE() __HAL_RCC_GPIOA_CLK_ENABLE()
-#define LED1_GPIO_PIN GPIO_PIN_1
-#define LED2_GPIO_PIN GPIO_PIN_2
-#define LED3_GPIO_PIN GPIO_PIN_3
-
-struct LedTaskConfig
+static void print_heap_metrics(const char *stage)
 {
-    uint16_t pin;
-    uint32_t delay_ms;
-};
+    // FreeRTOS: отримуємо статистику heap
+    size_t free_heap = xPortGetFreeHeapSize();
+    size_t min_ever_free = xPortGetMinimumEverFreeHeapSize();
 
-static LedTaskConfig led_configs[] = {
-    {LED1_GPIO_PIN, 500U},
-    {LED2_GPIO_PIN, 1000U},
-    {LED3_GPIO_PIN, 1500U},
-};
+    printf("[%s] Free heap memory: %u bytes | Minimum ever free: %u bytes\n",
+           stage, (unsigned)free_heap, (unsigned)min_ever_free);
+}
 
-static void led_task(void *argument)
+void demo_heap_task(void *pvParameters)
 {
-    const LedTaskConfig *config = static_cast<const LedTaskConfig *>(argument);
-    GPIO_PinState state = GPIO_PIN_RESET;
+    (void)pvParameters;
 
-    while (1)
-    {
-        state = (state == GPIO_PIN_RESET) ? GPIO_PIN_SET : GPIO_PIN_RESET;
-        HAL_GPIO_WritePin(LED_GPIO_PORT, config->pin, state);
-        osDelay(config->delay_ms);
+    printf("\n========== DYNAMIC MEMORY DEMONSTRATION (FreeRTOS) ==========\n\n");
+
+    print_heap_metrics("Start");
+
+    // 1. Виділяємо три блоки пам'яті за допомогою pvPortMalloc()
+    printf("\n[1] Allocating three memory blocks:\n");
+    void *buf_a = pvPortMalloc(2 * 1024);
+    if (buf_a) {
+        printf("    - buf_a: 2 KB allocated (address: %p)\n", buf_a);
+    } else {
+        printf("    - ERROR: Failed to allocate buf_a!\n");
+    }
+
+    void *buf_b = pvPortMalloc(4 * 1024);
+    if (buf_b) {
+        printf("    - buf_b: 4 KB allocated (address: %p)\n", buf_b);
+    } else {
+        printf("    - ERROR: Failed to allocate buf_b!\n");
+    }
+
+    void *buf_c = pvPortMalloc(3 * 1024);
+    if (buf_c) {
+        printf("    - buf_c: 3 KB allocated (address: %p)\n", buf_c);
+    } else {
+        printf("    - ERROR: Failed to allocate buf_c!\n");
+    }
+    print_heap_metrics("After allocation A(2KB), B(4KB), C(3KB)");
+
+    // 2. Демонстрація використання виділеної пам'яті
+    printf("\n[2] Writing data to allocated memory:\n");
+    if (buf_a) {
+        uint8_t *data_a = (uint8_t *)buf_a;
+        for (int i = 0; i < 10; i++) {
+            data_a[i] = i * 10;
+        }
+        printf("    - buf_a filled with data (first 10 bytes)\n");
+    }
+
+    // 3. Звільняємо середній блок B
+    printf("\n[3] Freeing buf_b (4 KB) using vPortFree():\n");
+    if (buf_b) {
+        vPortFree(buf_b);
+        buf_b = NULL;
+        printf("    - buf_b freed\n");
+    }
+    print_heap_metrics("After freeing B(4KB)");
+
+    // 4. Пробуємо виділити новий блок у звільненому місці
+    printf("\n[4] Allocating new block (2.5 KB):\n");
+    void *buf_d = pvPortMalloc(2560);
+    if (buf_d) {
+        printf("    - buf_d: 2.5 KB allocated (address: %p)\n", buf_d);
+    } else {
+        printf("    - ERROR: Failed to allocate 2.5 KB!\n");
+    }
+    print_heap_metrics("After allocation D(2.5KB)");
+
+    // 5. Демонстрація перевиділення (повинна повернути NULL)
+    printf("\n[5] Trying to allocate very large block (100 KB):\n");
+    void *buf_huge = pvPortMalloc(100 * 1024);
+    if (buf_huge) {
+        printf("    - SUCCESS: 100 KB allocated (address: %p)\n", buf_huge);
+        vPortFree(buf_huge);
+    } else {
+        printf("    - EXPECTED: 100 KB allocation failed (insufficient memory)\n");
+    }
+    print_heap_metrics("After attempting 100KB allocation");
+
+    // 6. Звільняємо всю виділену пам'ять
+    printf("\n[6] Freeing all memory:\n");
+    if (buf_a) {
+        vPortFree(buf_a);
+        buf_a = NULL;
+        printf("    - buf_a freed\n");
+    }
+
+    if (buf_c) {
+        vPortFree(buf_c);
+        buf_c = NULL;
+        printf("    - buf_c freed\n");
+    }
+
+    if (buf_d) {
+        vPortFree(buf_d);
+        buf_d = NULL;
+        printf("    - buf_d freed\n");
+    }
+    print_heap_metrics("After freeing all memory");
+
+    printf("\n========== COMPLETED ==========\n\n");
+
+    // Залишаємо таск живим для подальшої роботи
+    while (1) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
     }
 }
 
 extern "C" void main_cpp()
 {
-    LED_GPIO_CLK_ENABLE();
-    HAL_GPIO_WritePin(LED_GPIO_PORT, LED1_GPIO_PIN | LED2_GPIO_PIN | LED3_GPIO_PIN,
-                      GPIO_PIN_RESET);
 
-    GPIO_InitTypeDef gpio = {};
-    gpio.Pin = LED1_GPIO_PIN | LED2_GPIO_PIN | LED3_GPIO_PIN;
-    gpio.Mode = GPIO_MODE_OUTPUT_PP;
-    gpio.Pull = GPIO_NOPULL;
-    gpio.Speed = GPIO_SPEED_FREQ_LOW;
-    HAL_GPIO_Init(LED_GPIO_PORT, &gpio);
+    // Затримка для ініціалізації USB printf
+    vTaskDelay(pdMS_TO_TICKS(1000));
 
-    const osThreadAttr_t attributes = {
-        "ledTask",        /* name: назва таски для налагодження */
-        0U,               /* attr_bits: режим detached за замовчуванням */
-        nullptr,          /* cb_mem: блок керування виділяється динамічно */
-        0U,               /* cb_size: власний буфер блока керування не задано */
-        nullptr,          /* stack_mem: стек виділяється динамічно */
-        512U,             /* stack_size: розмір стеку в байтах */
-        osPriorityNormal, /* priority: звичайний пріоритет */
-        0U,               /* tz_module: ідентифікатор TrustZone не використовується */
-        0U                /* reserved: зарезервоване поле, має бути нуль */
-    };
+    printf("\n[SYSTEM] Initializing demo_heap_task...\n");
 
-    /* Кожна таска керує власним піном і віддає процесор під час затримки. */
-    for (unsigned int i = 0; i < sizeof(led_configs) / sizeof(led_configs[0]); ++i)
+    // Запускаємо таск для демонстрації динамічної пам'яті
+    if (xTaskCreate(demo_heap_task, "heap_demo", 512, nullptr, tskIDLE_PRIORITY + 2, nullptr) != pdPASS)
     {
-        if (osThreadNew(led_task, &led_configs[i], &attributes) == nullptr)
-        {
-            printf("[ERROR] Failed to create LED task\r\n");
-            Error_Handler();
-        }
+        printf("[ERROR] Failed to create demo_heap_task\r\n");
+        Error_Handler();
     }
+
+    printf("[SYSTEM] demo_heap_task created successfully\n");
 }
