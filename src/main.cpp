@@ -29,17 +29,20 @@ static const char *TAG = "WIFI_PROV_APP";
 #define RESET_HOLD_MS       3000             // Утримання 3 сек для скидання
 
 /* Піни PCM5102A (SCK -> GND, XSMT -> 3.3V, VIN -> 3.3V) */
-#define I2S_BCK_PIN     GPIO_NUM_4
-#define I2S_WS_PIN      GPIO_NUM_5
-#define I2S_DOUT_PIN    GPIO_NUM_6
+#define I2S_BCK_PIN     GPIO_NUM_15
+#define I2S_WS_PIN      GPIO_NUM_17
+#define I2S_DOUT_PIN    GPIO_NUM_16
 
 /* Посилання на MP3-потік (для тесту) */
-#define RADIO_URL "http://somafm.com"
+#define RADIO_URL "http://icepe6.infomaniak.ch:80/jazz-wr01-128.mp3"
 #define RINGBUF_SIZE    (256 * 1024) // 256 КБ у PSRAM
 
 static RingbufHandle_t audio_ringbuf = NULL;
 static i2s_chan_handle_t tx_handle = NULL;
 static uint32_t current_sample_rate = 44100;
+
+/* Гучність від 0 до 100% (почніть з 20-30%, щоб прибрати рипіння) */
+static volatile int volume_percent = 15;
 
 static EventGroupHandle_t wifi_event_group;
 #define WIFI_CONNECTED_BIT BIT0
@@ -47,8 +50,9 @@ static EventGroupHandle_t wifi_event_group;
 /* Ініціалізація I2S для PCM5102A */
 static void init_i2s(void) {
     i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
-    chan_cfg.dma_desc_num = 8;
-    chan_cfg.dma_frame_num = 512;
+    chan_cfg.dma_desc_num = 16;
+    chan_cfg.dma_frame_num = 1024;
+    chan_cfg.auto_clear = true; // Автоматично очищає DMA-буфер при затримці даних
     ESP_ERROR_CHECK(i2s_new_channel(&chan_cfg, &tx_handle, NULL));
 
     i2s_std_config_t std_cfg = {
@@ -77,26 +81,47 @@ static void http_stream_task(void *pvParameters) {
         config.timeout_ms = 10000;
         config.buffer_size = 4096;
         config.crt_bundle_attach = esp_crt_bundle_attach;
+        config.user_agent = "ESP32-WebRadio/1.0"; // Деякі сервери блокують запити без User-Agent
 
         esp_http_client_handle_t client = esp_http_client_init(&config);
-        /* Просимо сервер не вставляти текстові теги ICY посеред аудіоданих */
         esp_http_client_set_header(client, "Icy-MetaData", "0");
 
-        if (esp_http_client_open(client, 0) == ESP_OK) {
-            esp_http_client_fetch_headers(client);
-            ESP_LOGI("RADIO", "Підключено до потоку: %s", RADIO_URL);
+        int redirects = 0;
+        bool connected = false;
 
+        /* Цикл обробки HTTP-редіректів (301/302/307/308) */
+        while (redirects < 5) {
+            if (esp_http_client_open(client, 0) != ESP_OK) {
+                ESP_LOGE("RADIO", "Помилка відкриття з'єднання");
+                break;
+            }
+            esp_http_client_fetch_headers(client);
+            int status = esp_http_client_get_status_code(client);
+
+            if (status == 200) {
+                connected = true;
+                ESP_LOGI("RADIO", "Успішне підключення (HTTP 200) до потоку!");
+                break;
+            } else if (status == 301 || status == 302 || status == 307 || status == 308) {
+                ESP_LOGI("RADIO", "Сервер повернув редірект (HTTP %d), переходимо...", status);
+                esp_http_client_set_redirection(client);
+                esp_http_client_close(client);
+                redirects++;
+            } else {
+                ESP_LOGE("RADIO", "Неочікуваний HTTP статус: %d", status);
+                break;
+            }
+        }
+
+        if (connected) {
             while (1) {
                 int read_len = esp_http_client_read(client, (char *)http_buf, 4096);
                 if (read_len <= 0) {
                     ESP_LOGW("RADIO", "Потік перервався або закінчився, перепідключення...");
                     break;
                 }
-                /* Кладемо байти в кільцевий буфер (чекаємо, якщо буфер повний) */
                 xRingbufferSend(audio_ringbuf, http_buf, read_len, portMAX_DELAY);
             }
-        } else {
-            ESP_LOGE("RADIO", "Помилка підключення до радіостанції");
         }
 
         esp_http_client_close(client);
@@ -115,9 +140,15 @@ static void mp3_decode_task(void *pvParameters) {
     int16_t *pcm_buf = (int16_t *)heap_caps_malloc(2304 * sizeof(int16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     int bytes_left = 0;
 
+    ESP_LOGI("RADIO", "Накопичення буфера перед стартом...");
+    while ((RINGBUF_SIZE - xRingbufferGetCurFreeSize(audio_ringbuf)) < (64 * 1024)) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    ESP_LOGI("RADIO", "Буфер готовий, старт відтворення!");
+
     while (1) {
         /* Добираємо дані з кільцевого буфера, якщо в локальному залишилось мало */
-        if (bytes_left < 1500) {
+        if (bytes_left < 2048) {
             size_t item_size = 0;
             size_t space = IN_BUF_SIZE - bytes_left;
             uint8_t *data = (uint8_t *)xRingbufferReceiveUpTo(audio_ringbuf, &item_size, pdMS_TO_TICKS(1000), space);
@@ -170,6 +201,11 @@ static void mp3_decode_task(void *pvParameters) {
             /* Зсуваємо залишок байтів на початок буфера */
             if (bytes_left > 0) {
                 memmove(in_buf, read_ptr, bytes_left);
+            }
+
+            /* Масштабування гучності (прибирає перевантаження та рипіння) */
+            for (int i = 0; i < frame_info.outputSamps; i++) {
+                pcm_buf[i] = (int16_t)(((int32_t)pcm_buf[i] * volume_percent) / 100);
             }
 
             /* Відправляємо PCM у ЦАП PCM5102A */
@@ -340,6 +376,9 @@ extern "C" void app_main(void) {
         network_prov_mgr_deinit();
         ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
         ESP_ERROR_CHECK(esp_wifi_start());
+        /* Вимкнути енергозбереження Wi-Fi */
+        ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+        esp_wifi_set_max_tx_power(60);
     }
 
     xEventGroupWaitBits(wifi_event_group, WIFI_CONNECTED_BIT, false, true, portMAX_DELAY);
