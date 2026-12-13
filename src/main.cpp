@@ -140,6 +140,12 @@ static void mp3_decode_task(void *pvParameters) {
     int16_t *pcm_buf = (int16_t *)heap_caps_malloc(2304 * sizeof(int16_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
     int bytes_left = 0;
 
+    if (in_buf == NULL || pcm_buf == NULL) {
+        ESP_LOGE("RADIO", "Помилка виділення внутрішньої SRAM!");
+        vTaskDelete(NULL);
+        return;
+    }
+
     ESP_LOGI("RADIO", "Накопичення буфера перед стартом...");
     while ((RINGBUF_SIZE - xRingbufferGetCurFreeSize(audio_ringbuf)) < (64 * 1024)) {
         vTaskDelay(pdMS_TO_TICKS(100));
