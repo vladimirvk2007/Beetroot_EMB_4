@@ -1,32 +1,61 @@
-# ESP32 LED Blinking Example
+# ESP32-S3 Інтернет-радіо з PCM5102A DAC
 
-This project demonstrates a simple LED blinking application for ESP32 using ESP-IDF in PlatformIO. An LED connected to GPIO 16 blinks with a 500 ms interval. Each time the LED changes state, a message ("LED ON" or "LED OFF") is printed to the serial console.
+Цей проект реалізує плеєр інтернет-радіо для ESP32-S3 з використанням PCM5102A I2S DAC. Має підтримку Wi-Fi провіжинінгу через SoftAP, декодування MP3 та керування гучністю.
 
-## Main Code
-- File: `src/main.c`
-- GPIO: 16 (can be changed in the `BLINK_GPIO` macro)
-- Logging: via `printf` to the serial console
+## Можливості
+- **Wi-Fi провіжинінг**: Налаштування Wi-Fi через SoftAP (без hardcoded SSID/пароля)
+- **Інтернет-радіо**: Потокове відтворення MP3 аудіо з HTTP/HTTPS джерел
+- **MP3 декодування**: Декодування MP3 у реальному часі з бібліотекою minimp3
+- **PCM5102A DAC**: I2S цифровий аудіовихід через стерео DAC
+- **Керування гучністю**: Регульована гучність (0-100%)
+- **Динамічна підтримка частот**: Автоматична підстройка I2S для потоків 32kHz, 44.1kHz, 48kHz
+- **Перетворення моно в стерео**: Автоматичне дублювання каналу для моно потоків
+- **Скидання кнопкою**: Утримуйте BOOT на 3 секунди для скидання Wi-Fi налаштувань
 
-## PlatformIO Configuration
-- Platform: `espressif32`
-- Board: `esp32-s3-devkitc-1`
-- Framework: `espidf`
-- Monitor speed: 115200 baud
-- Upload: auto-detect port
+## Апаратна частина
+- **MCU**: ESP32-S3 з PSRAM
+- **DAC**: PCM5102A I2S стерео DAC
+- **Підключення**:
+  - I2S BCK (Bit Clock): GPIO 15
+  - I2S WS (Word Select): GPIO 17
+  - I2S DOUT (Data Out): GPIO 16
+  - PCM5102A: SCK → GND, XSMT → 3.3V, VIN → 3.3V
 
-## How to Build and Flash
-1. Connect your ESP32 board to the computer.
-2. Open a terminal in the project root.
-3. Run:
+## Структура проекту
+- `src/main.cpp`: Основна програма з Wi-Fi провіжинінгом
+- `lib/pcm5102a_radio/pcm5102a_radio.cpp`: Реалізація модуля радіо
+- `lib/pcm5102a_radio/pcm5102a_radio.h`: Інтерфейс модуля радіо
+- `lib/pcm5102a_radio/CMakeLists.txt`: Конфігурація компоненту
+
+## Потік радіо за замовчуванням
+- URL: `http://icepe6.infomaniak.ch:80/jazz-wr01-128.mp3`
+- Бітрейт: 128 kbps
+
+## Компіляція та завантаження
+1. Підключіть ESP32-S3 до комп'ютера
+2. Запустіть:
+   ```bash
+   pio run -t upload -t monitor
    ```
-   pio run -t upload
-   ```
-4. To view logs, use:
-   ```
-   pio device monitor
-   ```
+## Перший запуск
+1. Пристрій стартує в режимі провіжинінгу
+2. Підключіться до Wi-Fi мережі `PROV_S3_XXXXXX`
+3. Пароль: `password123`
+4. PoP (Proof of Possession): `abcd1234`
+5. Після підключення пристрій зберігає налаштування та запускає радіо
 
-## Additional Notes
-- To change the GPIO, modify the `BLINK_GPIO` macro in `main.c`.
-- To change the blink frequency, adjust the delay in the `vTaskDelay` function.
+## API
+```c
+void pcm5102a_radio_start(const char *url);  // Запустити радіо з URL
+void pcm5102a_radio_set_volume(int percent); // Встановити гучність 0-100%
+int pcm5102a_radio_get_volume(void);         // Отримати поточну гучність
+void pcm5102a_radio_stop(void);              // Зупинити радіо
+```
+
+## Конфігурація
+Змініть значення в `src/main.cpp`:
+- `PROV_POP`: Proof of Possession для провіжинінгу
+- `PROV_AP_PREFIX`: Префікс назви Wi-Fi AP
+- `PROV_AP_PASSWORD`: Пароль Wi-Fi для провіжинінгу
+- `RESET_HOLD_MS`: Час утримання кнопки для скидання (за замовчуванням 3000мс)
 
